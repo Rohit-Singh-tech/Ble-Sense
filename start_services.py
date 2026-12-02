@@ -17,6 +17,9 @@ def is_backend_running():
     except Exception:
         return False
 
+_CREATE_NO_WINDOW = 0x08000000
+_HIDDEN_DETACHED = _CREATE_NO_WINDOW | 0x00000200
+
 def is_watchdog_running():
     try:
         res = subprocess.run(
@@ -24,7 +27,8 @@ def is_watchdog_running():
                 "powershell", "-NoProfile", "-Command",
                 "Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | Where-Object { $_.CommandLine -like '*auto_register_tunnel*' } | Select-Object -ExpandProperty ProcessId"
             ],
-            capture_output=True, text=True, errors="ignore", timeout=8
+            capture_output=True, text=True, errors="ignore", timeout=8,
+            creationflags=_CREATE_NO_WINDOW
         )
         return any(line.strip().isdigit() for line in res.stdout.splitlines())
     except Exception:
@@ -45,13 +49,12 @@ if os.path.exists(STOP_FLAG):
 if not is_backend_running():
     print("[1/2] Starting FastAPI Backend on Port 8000...")
     backend_log = open(os.path.join(BASE_DIR, "backend.log"), "a", encoding="utf-8")
-    DETACHED_FLAGS = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     subprocess.Popen(
         [PYTHON_EXE, "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--app-dir", BACKEND_DIR],
         stdout=backend_log,
         stderr=backend_log,
         env=UTF8_ENV,
-        creationflags=DETACHED_FLAGS,
+        creationflags=_HIDDEN_DETACHED,
         close_fds=True
     )
     # Wait up to 15 seconds for backend to respond
@@ -71,13 +74,12 @@ else:
 watchdog_script = os.path.join(BACKEND_DIR, "auto_register_tunnel.py")
 if not is_watchdog_running():
     print("[2/2] Starting Cloudflare Tunnel & Watchdog Daemon...")
-    DETACHED_FLAGS = 0x00000008 | 0x00000200
     subprocess.Popen(
         [PYTHON_EXE, watchdog_script],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         env=UTF8_ENV,
-        creationflags=DETACHED_FLAGS,
+        creationflags=_HIDDEN_DETACHED,
         close_fds=True
     )
     print("      Tunnel Watchdog spawned in background.")
