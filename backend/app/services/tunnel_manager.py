@@ -4,6 +4,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any
 import httpx
+from fastapi import HTTPException, Request, Response
 from app.config import settings
 
 logger = logging.getLogger("tunnel_manager")
@@ -71,19 +72,82 @@ class TunnelManager:
     def has_active_tunnel(self) -> bool:
         return bool(self.tunnel_url and self.is_online)
 
-    async def proxy_get(self, path: str, params: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    def should_failover(self) -> bool:
+        """True when running on cloud/Render and an active local tunnel is registered."""
+        return (not self.is_local_instance) and self.has_active_tunnel()
+
+    @staticmethod
+    def _forward_headers(headers: Optional[Dict[str, str]] = None, request: Optional[Request] = None) -> Dict[str, str]:
+        fwd: Dict[str, str] = {}
+        if request is not None:
+            for key in ("authorization", "content-type"):
+                val = request.headers.get(key)
+                if val:
+                    fwd[key] = val
+        if headers:
+            for k, v in headers.items():
+                if v is not None:
+                    fwd[k] = v
+        return fwd
+
+    async def proxy_request(
+        self,
+        request: Request,
+        timeout: float = 30.0,
+        body_bytes: Optional[bytes] = None
+    ) -> Optional[Response]:
+        """Proxy any HTTP request transparently to the local PC via Cloudflare tunnel."""
+        if not self.has_active_tunnel():
+            return None
+        target_url = f"{self.tunnel_url}{request.url.path}"
+        fwd_headers = self._forward_headers(request=request)
+        params = dict(request.query_params)
+        if body_bytes is None and request.method in ("POST", "PUT", "PATCH"):
+            body_bytes = await request.body()
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                res = await client.request(
+                    method=request.method,
+                    url=target_url,
+                    params=params,
+                    headers=fwd_headers,
+                    content=body_bytes if body_bytes else None
+                )
+                return Response(
+                    content=res.content,
+                    status_code=res.status_code,
+                    media_type=res.headers.get("content-type", "application/json")
+                )
+        except Exception as e:
+            logger.error(f"Failed to proxy {request.method} to local tunnel ({target_url}): {e}")
+            return None
+
+    async def proxy_get(
+        self,
+        path: str,
+        params: Optional[Dict[str, Any]] = None,
+        headers: Optional[Dict[str, str]] = None
+    ) -> Optional[Any]:
         """Proxy a GET request to the local PC via Cloudflare tunnel."""
         if not self.has_active_tunnel():
             return None
         target_url = f"{self.tunnel_url}{path}"
+        fwd_headers = self._forward_headers(headers=headers)
         try:
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                res = await client.get(target_url, params=params)
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                res = await client.get(target_url, params=params, headers=fwd_headers)
                 if res.is_success:
                     return res.json()
-                else:
-                    logger.warning(f"Tunnel proxy returned HTTP {res.status_code} for {target_url}")
-                    return None
+                if 400 <= res.status_code < 500:
+                    try:
+                        detail = res.json().get("detail", res.text)
+                    except Exception:
+                        detail = res.text
+                    raise HTTPException(status_code=res.status_code, detail=detail)
+                logger.warning(f"Tunnel proxy returned HTTP {res.status_code} for {target_url}")
+                return None
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(f"Failed to proxy GET to local tunnel ({target_url}): {e}")
             return None
@@ -108,13 +172,13 @@ class TunnelManager:
             logger.error(f"Failed to proxy stream to local tunnel ({target_url}): {e}")
             return None
 
-    async def mirror_packet_to_local(self, payload: Any):
+    async def mirror_packet_to_local(self, payload: Any, path: str = "/api/packets"):
         """Asynchronously mirror an ingested packet to the local PC database."""
         if self.is_local_instance or not self.has_active_tunnel():
             return
-        target_url = f"{self.tunnel_url}/api/packets"
+        target_url = f"{self.tunnel_url}{path}"
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            async with httpx.AsyncClient(timeout=30.0) as client:
                 await client.post(target_url, json=payload)
                 logger.info(f"Successfully mirrored packet to local PC at {target_url}")
         except Exception as e:

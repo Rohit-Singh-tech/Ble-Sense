@@ -20,14 +20,17 @@ except ImportError:
         pass
 
 # Create database engine with low memory footprint suited for Render free tier (512MB RAM)
-# For PostgreSQL we do not need connect_args={"check_same_thread": False}
-engine = create_engine(
-    database_url,
-    pool_size=5,
-    max_overflow=5,
-    pool_recycle=1800,
-    pool_pre_ping=True
-)
+# For PostgreSQL we set a fast 5s connect_timeout so suspended/down DB fails over quickly to local PC.
+engine_kwargs = {
+    "pool_size": 5,
+    "max_overflow": 5,
+    "pool_recycle": 1800,
+    "pool_pre_ping": True,
+}
+if database_url and database_url.startswith("postgresql"):
+    engine_kwargs["connect_args"] = {"connect_timeout": 5}
+
+engine = create_engine(database_url, **engine_kwargs)
 
 # Create SessionLocal class for database sessions
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

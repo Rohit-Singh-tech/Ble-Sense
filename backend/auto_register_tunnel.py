@@ -44,6 +44,16 @@ TUNNEL_REGEX = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
 def is_stop_requested() -> bool:
     return os.path.exists(STOP_FLAG)
 
+def is_cloudflared_running() -> bool:
+    try:
+        res = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq cloudflared.exe", "/NH"],
+            capture_output=True, text=True, timeout=5
+        )
+        return "cloudflared.exe" in res.stdout.lower()
+    except Exception:
+        return False
+
 def is_backend_healthy() -> bool:
     try:
         req = urllib.request.Request(
@@ -81,11 +91,13 @@ def revive_backend():
         "--host", "0.0.0.0", "--port", "8000",
         "--app-dir", BACKEND_DIR
     ]
+    utf8_env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
     try:
         subprocess.Popen(
             cmd,
             stdout=backend_log,
             stderr=backend_log,
+            env=utf8_env,
             creationflags=creationflags,
             close_fds=True
         )
@@ -182,8 +194,10 @@ def restart_cloudflared() -> str | None:
         new_url = find_active_tunnel_url()
         if new_url:
             logger.info(f"[SUPERVISOR] Discovered new tunnel URL: {new_url}")
+            # Allow brief DNS propagation on Cloudflare edge before health pings start
+            time.sleep(5)
             break
-            
+
     return new_url
 
 def register_url(endpoint: str, url: str) -> bool:
@@ -195,7 +209,7 @@ def register_url(endpoint: str, url: str) -> bool:
         method="POST"
     )
     try:
-        with urllib.request.urlopen(req, timeout=30) as res:
+        with urllib.request.urlopen(req, timeout=45) as res:
             if res.status in (200, 201):
                 return True
     except urllib.error.HTTPError as e:
@@ -217,7 +231,7 @@ def main():
 
     # Initial discovery loop
     active_url = find_active_tunnel_url()
-    if not active_url or is_tunnel_session_expired():
+    if not is_cloudflared_running() or not active_url or is_tunnel_session_expired():
         active_url = restart_cloudflared()
 
     if active_url:
@@ -249,9 +263,10 @@ def main():
             # 2. Supervise Cloudflare Tunnel
             current_url = find_active_tunnel_url()
             expired = is_tunnel_session_expired()
+            cf_running = is_cloudflared_running()
 
-            if expired or not current_url:
-                logger.warning(f"[SUPERVISOR] Tunnel dead (expired={expired}, url={current_url}). Triggering self-healing restart.")
+            if not cf_running or expired or not current_url:
+                logger.warning(f"[SUPERVISOR] Tunnel down (running={cf_running}, expired={expired}, url={current_url}). Triggering self-healing restart.")
                 current_url = restart_cloudflared()
                 consecutive_ping_failures = 0
             else:

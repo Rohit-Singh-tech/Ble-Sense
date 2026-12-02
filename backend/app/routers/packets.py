@@ -81,7 +81,7 @@ async def create_sensor_packets(
         if not tunnel_manager.is_local_instance and tunnel_manager.has_active_tunnel():
             try:
                 tunnel_url = tunnel_manager.get_tunnel_url()
-                async with httpx.AsyncClient(timeout=15.0) as client:
+                async with httpx.AsyncClient(timeout=60.0) as client:
                     proxy_res = await client.post(f"{tunnel_url}/api/packets", json=body)
                     if proxy_res.is_success:
                         return proxy_res.json()
