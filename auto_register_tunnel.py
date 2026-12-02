@@ -44,15 +44,50 @@ TUNNEL_REGEX = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
 def is_stop_requested() -> bool:
     return os.path.exists(STOP_FLAG)
 
+_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if sys.platform == "win32" else 0
+_HIDDEN_DETACHED = (_CREATE_NO_WINDOW | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)) if sys.platform == "win32" else 0
+
 def is_cloudflared_running() -> bool:
+    """Check if cloudflared.exe is running via Win32 Toolhelp snapshot (no console window flash)."""
+    if sys.platform != "win32":
+        return True
     try:
-        res = subprocess.run(
-            ["tasklist", "/FI", "IMAGENAME eq cloudflared.exe", "/NH"],
-            capture_output=True, text=True, timeout=5
-        )
-        return "cloudflared.exe" in res.stdout.lower()
+        import ctypes
+        from ctypes import wintypes
+
+        TH32CS_SNAPPROCESS = 0x00000002
+        class PROCESSENTRY32W(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", wintypes.DWORD),
+                ("cntUsage", wintypes.DWORD),
+                ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)),
+                ("th32ModuleID", wintypes.DWORD),
+                ("cntThreads", wintypes.DWORD),
+                ("th32ParentProcessID", wintypes.DWORD),
+                ("pcPriClassBase", ctypes.c_long),
+                ("dwFlags", wintypes.DWORD),
+                ("szExeFile", ctypes.c_wchar * 260),
+            ]
+
+        kernel32 = ctypes.windll.kernel32
+        snap = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        if snap == wintypes.HANDLE(-1).value:
+            return False
+        try:
+            entry = PROCESSENTRY32W()
+            entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            if kernel32.Process32FirstW(snap, ctypes.byref(entry)):
+                while True:
+                    if entry.szExeFile.lower() == "cloudflared.exe":
+                        return True
+                    if not kernel32.Process32NextW(snap, ctypes.byref(entry)):
+                        break
+        finally:
+            kernel32.CloseHandle(snap)
     except Exception:
         return False
+    return False
 
 def is_backend_healthy() -> bool:
     try:
@@ -74,17 +109,19 @@ def revive_backend():
     # Kill any stale zombie process on port 8000
     try:
         subprocess.run(
-            'powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8000 -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"',
-            shell=True, capture_output=True
+            [
+                "powershell", "-NoProfile", "-Command",
+                "Get-NetTCPConnection -LocalPort 8000 -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"
+            ],
+            capture_output=True,
+            creationflags=_CREATE_NO_WINDOW
         )
     except Exception:
         pass
     time.sleep(1)
 
     backend_log = open(BACKEND_LOG, "a", encoding="utf-8")
-    creationflags = 0
-    if sys.platform == "win32":
-        creationflags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    creationflags = _HIDDEN_DETACHED
 
     cmd = [
         sys.executable, "-m", "uvicorn", "app.main:app",
@@ -152,7 +189,11 @@ def restart_cloudflared() -> str | None:
     
     # 1. Kill existing cloudflared
     try:
-        subprocess.run(["taskkill", "/F", "/IM", "cloudflared.exe"], capture_output=True, text=True)
+        subprocess.run(
+            ["taskkill", "/F", "/IM", "cloudflared.exe"],
+            capture_output=True, text=True,
+            creationflags=_CREATE_NO_WINDOW
+        )
     except Exception as e:
         logger.error(f"Failed to kill cloudflared: {e}")
         
@@ -178,10 +219,7 @@ def restart_cloudflared() -> str | None:
         "--logfile", TUNNEL_LOG
     ]
     try:
-        creationflags = 0
-        if sys.platform == "win32":
-            creationflags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        subprocess.Popen(cmd, creationflags=creationflags, close_fds=True)
+        subprocess.Popen(cmd, creationflags=_HIDDEN_DETACHED, close_fds=True)
         logger.info("[SUPERVISOR] Spawned fresh cloudflared tunnel process.")
     except Exception as e:
         logger.error(f"[SUPERVISOR] Failed to spawn cloudflared: {e}")
