@@ -24,8 +24,12 @@ async def get_registry(
     try:
         return db.query(TagRegistry).order_by(TagRegistry.device_id.asc()).all()
     except Exception as e:
-        if not tunnel_manager.is_local_instance and tunnel_manager.has_active_tunnel():
-            proxied = await tunnel_manager.proxy_get(request.url.path)
+        if tunnel_manager.should_failover():
+            auth_header = request.headers.get("authorization")
+            proxied = await tunnel_manager.proxy_get(
+                request.url.path,
+                headers={"Authorization": auth_header} if auth_header else None
+            )
             if proxied is not None:
                 return proxied
         raise HTTPException(
@@ -34,8 +38,9 @@ async def get_registry(
         )
 
 @router.post("", response_model=TagRegistryOut)
-def add_or_update_registry(
+async def add_or_update_registry(
     payload: TagRegistryCreate,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_superuser)
 ):
@@ -44,40 +49,54 @@ def add_or_update_registry(
     Only accessible to active system administrators (superusers).
     Tracks created_by and updated_by.
     """
-    # Check if a registration with this device_id already exists
-    existing = db.query(TagRegistry).filter(TagRegistry.device_id == payload.device_id).first()
-    
-    if existing:
-        # Update existing
-        existing.name = payload.name
-        existing.breed = payload.breed
-        existing.location = payload.location
-        existing.weight = payload.weight
-        existing.notes = payload.notes
-        existing.updated_by = current_user.id
-        db.commit()
-        db.refresh(existing)
-        return existing
-    else:
-        # Create new
-        new_tag = TagRegistry(
-            device_id=payload.device_id,
-            name=payload.name,
-            breed=payload.breed,
-            location=payload.location,
-            weight=payload.weight,
-            notes=payload.notes,
-            created_by=current_user.id,
-            updated_by=current_user.id
+    try:
+        # Check if a registration with this device_id already exists
+        existing = db.query(TagRegistry).filter(TagRegistry.device_id == payload.device_id).first()
+
+        if existing:
+            # Update existing
+            existing.name = payload.name
+            existing.breed = payload.breed
+            existing.location = payload.location
+            existing.weight = payload.weight
+            existing.notes = payload.notes
+            existing.updated_by = current_user.id
+            db.commit()
+            db.refresh(existing)
+            return existing
+        else:
+            # Create new
+            new_tag = TagRegistry(
+                device_id=payload.device_id,
+                name=payload.name,
+                breed=payload.breed,
+                location=payload.location,
+                weight=payload.weight,
+                notes=payload.notes,
+                created_by=current_user.id,
+                updated_by=current_user.id
+            )
+            db.add(new_tag)
+            db.commit()
+            db.refresh(new_tag)
+            return new_tag
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        if tunnel_manager.should_failover():
+            proxied = await tunnel_manager.proxy_request(request, body_bytes=payload.model_dump_json().encode("utf-8"))
+            if proxied is not None:
+                return proxied
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to save tag registry: {str(e)}"
         )
-        db.add(new_tag)
-        db.commit()
-        db.refresh(new_tag)
-        return new_tag
 
 @router.delete("/{device_id}", status_code=status.HTTP_200_OK)
-def delete_registry_entry(
+async def delete_registry_entry(
     device_id: str,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_superuser)
 ):
@@ -85,12 +104,25 @@ def delete_registry_entry(
     Unregister/delete a device tag registration by device_id.
     Only accessible to active system administrators (superusers).
     """
-    entry = db.query(TagRegistry).filter(TagRegistry.device_id == device_id).first()
-    if not entry:
+    try:
+        entry = db.query(TagRegistry).filter(TagRegistry.device_id == device_id).first()
+        if not entry:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Registry entry for Device ID {device_id} not found"
+            )
+        db.delete(entry)
+        db.commit()
+        return {"status": "success", "message": f"Successfully deleted Device ID {device_id} from registry"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        if tunnel_manager.should_failover():
+            proxied = await tunnel_manager.proxy_request(request)
+            if proxied is not None:
+                return proxied
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Registry entry for Device ID {device_id} not found"
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to delete tag registry entry: {str(e)}"
         )
-    db.delete(entry)
-    db.commit()
-    return {"status": "success", "message": f"Successfully deleted Device ID {device_id} from registry"}

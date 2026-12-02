@@ -3,7 +3,7 @@ import io
 import json
 import math
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import Text, cast, text
 from sqlalchemy.orm import Session, joinedload, load_only
@@ -19,37 +19,61 @@ from app.services.tunnel_manager import tunnel_manager
 router = APIRouter(prefix="/packets/datalogger", tags=["DataLogger Pipeline"])
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
-async def ingest_datalogger_packet(request: Request, db: Session = Depends(get_db)):
+async def ingest_datalogger_packet(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db)
+):
     """
     Ingest raw DataLogger sensor packets asynchronously.
     Saves payload directly in raw format and pushes to asyncio.Queue for processing.
+    Automatically mirrors to local DB and fails over to local PC via tunnel if cloud DB is unreachable.
     """
+    raw_bytes = await request.body()
     try:
-        body = await request.json()
+        body = json.loads(raw_bytes.decode("utf-8"))
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid JSON body"
         )
-        
-    # Create raw packet entry in pending status
-    raw_packet = RawPacket(
-        payload=body,
-        status="pending",
-        created_at=func.now()
-    )
-    db.add(raw_packet)
-    db.commit()
-    db.refresh(raw_packet)
-    
-    # Enqueue raw packet ID for background processing
-    await packet_queue.put(raw_packet.id)
-    
-    return {
-        "message": "Packet received and enqueued for background processing",
-        "raw_packet_id": raw_packet.id,
-        "status": "pending"
-    }
+
+    try:
+        # Create raw packet entry in pending status
+        raw_packet = RawPacket(
+            payload=body,
+            status="pending",
+            created_at=func.now()
+        )
+        db.add(raw_packet)
+        db.commit()
+        db.refresh(raw_packet)
+
+        # Enqueue raw packet ID for background processing
+        await packet_queue.put(raw_packet.id)
+
+        is_local_uploaded = (
+            request.headers.get("x-local-uploaded") == "true" or
+            request.query_params.get("local_uploaded") == "true"
+        )
+        if tunnel_manager.should_failover() and not is_local_uploaded:
+            background_tasks.add_task(tunnel_manager.mirror_packet_to_local, body, "/api/packets/datalogger")
+
+        return {
+            "message": "Packet received and enqueued for background processing",
+            "raw_packet_id": raw_packet.id,
+            "status": "pending"
+        }
+    except Exception as e:
+        db.rollback()
+        if tunnel_manager.should_failover():
+            proxied = await tunnel_manager.proxy_request(request, timeout=60.0, body_bytes=raw_bytes)
+            if proxied is not None:
+                return proxied
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to ingest datalogger packet: {str(e)}"
+        )
 
 
 @router.get("/raw", response_model=PaginatedRawPackets)

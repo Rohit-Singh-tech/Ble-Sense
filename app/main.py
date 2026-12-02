@@ -1,5 +1,14 @@
+import sys
 import asyncio
 from contextlib import asynccontextmanager
+
+# Ensure UTF-8 console/file output on Windows so log emojis never raise UnicodeEncodeError under cp1252
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
