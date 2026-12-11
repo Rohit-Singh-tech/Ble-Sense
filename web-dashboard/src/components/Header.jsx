@@ -1,4 +1,5 @@
 import React from 'react';
+import BleSenseLogo from './BleSenseLogo';
 
 const SunIcon = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block' }}>
@@ -50,7 +51,7 @@ const Header = ({
         </button>
 
         <div className="mobile-brand-pill">
-          <img src="annam_logo.png" alt="Annam Logo" className="mobile-header-logo" />
+          <BleSenseLogo size={34} />
         </div>
 
         <div className="top-bar-titles">

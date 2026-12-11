@@ -1,4 +1,5 @@
 import React from 'react';
+import BleSenseLogo from './BleSenseLogo';
 
 const UserIcon = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -83,19 +84,11 @@ const Sidebar = ({ viewMode, setViewMode, user, onLogout, isCollapsed, onToggle,
         <div className="sidebar-header" style={{ display: 'flex', justifyContent: isCollapsed ? 'center' : 'space-between', alignItems: 'center', marginBottom: '2.25rem' }}>
           {!isCollapsed ? (
             <div className="sidebar-logo" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <img
-                src="annam.png"
-                alt="IIT Ropar Annam.Ai"
-                style={{ width: '160px', height: 'auto', objectFit: 'contain', display: 'block' }}
-              />
+              <BleSenseLogo size={38} showText subtitle="Telemetry Hub" />
             </div>
           ) : (
             <div className="sidebar-logo-collapsed" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <img
-                src="annam_logo.png"
-                alt="Annam Logo"
-                style={{ width: '38px', height: '38px', objectFit: 'contain', display: 'block', borderRadius: '50%' }}
-              />
+              <BleSenseLogo size={38} />
             </div>
           )}
 

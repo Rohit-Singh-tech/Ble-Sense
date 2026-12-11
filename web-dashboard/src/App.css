@@ -480,12 +480,8 @@ body {
 }
 
 .auth-brand-logo {
-  width: 76px;
-  height: 76px;
-  object-fit: contain;
-  margin-bottom: 0.75rem;
-  border-radius: 50%;
-  filter: drop-shadow(0 6px 20px rgba(50, 175, 83, 0.4));
+  margin-bottom: 0.85rem;
+  filter: drop-shadow(0 8px 22px rgba(60, 213, 204, 0.35));
   transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
