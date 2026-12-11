@@ -26,32 +26,32 @@ const BleSenseLogo = ({ size = 40, showText = false, subtitle = '', className = 
         }}
       >
         <svg
-          width={Math.round(size * 0.64)}
-          height={Math.round(size * 0.64)}
-          viewBox="0 0 48 48"
+          width={Math.round(size * 0.66)}
+          height={Math.round(size * 0.66)}
+          viewBox="0 0 32 32"
           fill="none"
           aria-hidden="true"
         >
-          {/* Bluetooth rune */}
+          {/* Symmetric Bluetooth rune */}
           <path
-            d="M19 10v28l10-8.5-16-11M19 38l10-8.5-16-11"
+            d="M7.5 10.5L18.5 21.5L13 27V5L18.5 10.5L7.5 21.5"
             stroke="#ffffff"
-            strokeWidth="3"
+            strokeWidth="2.4"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-          {/* Telemetry signal arcs */}
+          {/* Telemetry signal waves */}
           <path
-            d="M33.5 18a9 9 0 0 1 0 12"
+            d="M21.5 12.2a5.5 5.5 0 0 1 0 7.6"
             stroke="#ffffff"
-            strokeWidth="2.6"
+            strokeWidth="2.1"
             strokeLinecap="round"
             opacity="0.92"
           />
           <path
-            d="M38 13.5a15 15 0 0 1 0 21"
+            d="M24.5 9.2a9.6 9.6 0 0 1 0 13.6"
             stroke="#ffffff"
-            strokeWidth="2.3"
+            strokeWidth="2"
             strokeLinecap="round"
             opacity="0.65"
           />
