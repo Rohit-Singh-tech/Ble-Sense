@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bleGrad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3cd5cc" />
+      <stop offset="100%" stop-color="#8b5cf6" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#bleGrad)" />
+  <rect x="5" y="5" width="54" height="54" rx="15" stroke="rgba(255,255,255,0.22)" stroke-width="1.5" />
+  <!-- Bluetooth rune -->
+  <path
+    d="M28 16v32l11-9.5-17-13M28 48l11-9.5-17-13"
+    stroke="#ffffff"
+    stroke-width="3.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Wireless telemetry wave -->
+  <path
+    d="M44 25a10 10 0 0 1 0 14"
+    stroke="#ffffff"
+    stroke-width="2.8"
+    stroke-linecap="round"
+    opacity="0.92"
+  />
+  <path
+    d="M48.5 20.5a16.5 16.5 0 0 1 0 23"
+    stroke="#ffffff"
+    stroke-width="2.4"
+    stroke-linecap="round"
+    opacity="0.65"
+  />
+</svg>

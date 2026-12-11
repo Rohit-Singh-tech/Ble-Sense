@@ -6,6 +6,7 @@ import SensorDetails from './components/SensorDetails';
 import Notification from './components/Notification';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
+import BleSenseLogo from './components/BleSenseLogo';
 
 // Authentication Pages
 import Login from './pages/auth/Login';
@@ -531,11 +532,7 @@ function App() {
         ) : (
           <div className="auth-card glassmorphism">
             <div className="auth-logo">
-              <img 
-                src="annam_logo.png" 
-                alt="Annam Logo" 
-                className="auth-brand-logo"
-              />
+              <BleSenseLogo size={68} className="auth-brand-logo" />
               <h2>BLE Sensor</h2>
             </div>
             
